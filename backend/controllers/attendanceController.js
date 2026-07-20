@@ -153,3 +153,50 @@ export const exportExcel = async (req, res) => {
         res.status(500).json({ success: false, message: error.message });
     }
 };
+
+
+// ✅ Add this to attendanceController.js (alongside getRoster, saveAttendance, etc.)
+// Route to add in your attendance routes file:
+//   router.get('/attendance/intern/:internId', getInternAttendance);
+
+// @desc    Get full attendance history for a single intern (all dates)
+export const getInternAttendance = async (req, res) => {
+    try {
+        const { internId } = req.params;
+
+        // Find every Attendance document (one per meeting/day) where this
+        // intern has a record, most recent date first.
+        const attendanceDocs = await Attendance.find({
+            'records.intern': internId
+        }).sort({ meetingDate: -1 });
+
+        const records = attendanceDocs.map((doc) => {
+            const rec = doc.records.find(
+                (r) => (r.intern?._id || r.intern)?.toString() === internId
+            );
+            return {
+                date: doc.meetingDate,
+                isPresent: rec?.isPresent || false,
+                remark: rec?.remark || ''
+            };
+        });
+
+        const presentDays = records.filter((r) => r.isPresent).length;
+        const totalDays = records.length;
+
+        res.status(200).json({
+            success: true,
+            data: {
+                records,
+                stats: {
+                    totalDays,
+                    presentDays,
+                    absentDays: totalDays - presentDays,
+                    attendancePercentage: totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 0
+                }
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};

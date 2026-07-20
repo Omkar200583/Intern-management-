@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -14,7 +13,7 @@ import {
   ArrowLeft, Mail, Phone, GraduationCap, Building2, Calendar,
   Code, FolderKanban, Layers, ClipboardList, Clock, CheckCircle2,
   AlertCircle, TrendingUp, Pencil, Trash2, Plus, User, FileText,
-  Download, Briefcase, Zap
+  Download, Briefcase, Zap, CalendarCheck, UserCheck, UserX
 } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
@@ -27,9 +26,7 @@ function unwrapList(res, key) {
 }
 
 // A project "belongs" to this intern if they're assigned to it OR have logged
-// at least one update against it. Assignment alone is now enough to show up —
-// previously a project only appeared once an update existed, so newly assigned
-// interns with zero updates saw nothing.
+// at least one update against it.
 function isInternOnProject(project, internId) {
   if (!project.assignedInterns) return false;
   return project.assignedInterns.some(a => (a?._id || a) === internId);
@@ -55,6 +52,12 @@ export default function InternProfile() {
   const [assignProjectModal, setAssignProjectModal] = useState(false);
   const [selectedProjectToAssign, setSelectedProjectToAssign] = useState('');
   const [assigning, setAssigning] = useState(false);
+
+  // Attendance history for this intern (which dates present/absent)
+  const [attendance, setAttendance] = useState([]);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceError, setAttendanceError] = useState(null);
+
   const { register, handleSubmit, reset, formState: { errors } } = useForm();
 
   // ✅ Assign this intern to a project — adds their ID to that project's
@@ -196,6 +199,34 @@ export default function InternProfile() {
     }
   };
 
+  // ✅ Load this intern's attendance history — which dates they were
+  // present / absent, so it shows up right inside their profile.
+  // NOTE: this assumes a `GET /attendance/intern/:internId` endpoint that
+  // returns something like { data: [{ date, isPresent, remark }, ...] }.
+  // If your backend exposes attendance history differently (e.g.
+  // `GET /attendance?intern=<id>`), send me the Attendance controller and
+  // I'll match the request/response shape exactly.
+  const loadAttendance = async () => {
+    if (!id) return;
+    try {
+      setAttendanceLoading(true);
+      setAttendanceError(null);
+      const res = await api.get(`/attendance/intern/${id}`);
+      const records =
+        res.data?.data?.records ||
+        res.data?.data ||
+        res.data?.records ||
+        (Array.isArray(res.data) ? res.data : []);
+      setAttendance(Array.isArray(records) ? records : []);
+    } catch (err) {
+      console.error('Error loading attendance:', err);
+      setAttendanceError('Failed to load attendance history');
+      setAttendance([]);
+    } finally {
+      setAttendanceLoading(false);
+    }
+  };
+
   // ✅ Validate ID and load profile on mount
   useEffect(() => {
     const loadProfile = async () => {
@@ -259,6 +290,7 @@ export default function InternProfile() {
 
     loadProfile();
     loadDropdowns();
+    loadAttendance();
   }, [id]);
 
   // ✅ Reload profile function
@@ -342,12 +374,15 @@ export default function InternProfile() {
   const updates = profile.updates || [];
   const stats = profile.stats || {};
 
-  // ✅ FIX: Show every project that exists, not just the ones this intern
-  // is assigned to. Each project is tagged with `isAssignedToIntern` so the
-  // UI can still show an "Assigned" badge, but nothing is filtered out
-  // anymore — completed projects and unassigned projects both show up.
+  // Build a per-project summary (update count, hours, work log) for every
+  // project that exists, then keep ONLY the ones this intern is actually on
+  // — either assigned directly, or with at least one logged update against
+  // that project. Nothing outside that shows up in this profile.
   const buildProjectSummary = (project) => {
-    const projectUpdates = updates.filter(u => u.project?._id === project._id);
+    const projectUpdates = updates
+      .filter(u => u.project?._id === project._id)
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
     const completedUpdates = projectUpdates.filter(u => u.status === 'completed').length;
     const totalHours = projectUpdates.reduce((sum, u) => sum + (u.hoursWorked || 0), 0);
     return {
@@ -360,15 +395,22 @@ export default function InternProfile() {
     };
   };
 
-  const allProjectsWithUpdates = (projects || []).map(buildProjectSummary);
+  const myProjects = (projects || [])
+    .map(buildProjectSummary)
+    .filter(p => p.isAssignedToIntern);
 
-  // ✅ "Completed" is strictly status === 'completed'. Everything else
-  // (active, testing, planning, on-hold, etc.) counts as "Active" so a project
-  // doesn't silently vanish from every tab just because its status isn't the
-  // literal string "active". Both tabs now list ALL projects of that status,
-  // assigned or not.
-  const completedProjects = allProjectsWithUpdates.filter(p => p.status === 'completed');
-  const activeProjects = allProjectsWithUpdates.filter(p => p.status !== 'completed');
+  // "Completed" is strictly status === 'completed'. Everything else counts
+  // as "Active". Both tabs only ever list projects from `myProjects`.
+  const completedProjects = myProjects.filter(p => p.status === 'completed');
+  const activeProjects = myProjects.filter(p => p.status !== 'completed');
+
+  // Attendance summary
+  const presentDays = attendance.filter(a => a.isPresent).length;
+  const absentDays = attendance.filter(a => !a.isPresent).length;
+  const attendancePct = attendance.length > 0 ? Math.round((presentDays / attendance.length) * 100) : 0;
+  const sortedAttendance = attendance
+    .slice()
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
 
 
   return (
@@ -421,10 +463,11 @@ export default function InternProfile() {
       <div className="flex gap-2 border-b border-dark-800 overflow-x-auto">
         {[
           { id: 'overview', label: '📊 Overview' },
-          { id: 'projects', label: '📁 All Projects' },
+          { id: 'projects', label: '📁 My Projects' },
           { id: 'active', label: '🔥 Active Projects' },
           { id: 'completed', label: '✅ Completed Projects' },
-          { id: 'updates', label: '📝 Daily Updates' }
+          { id: 'updates', label: '📝 Daily Updates' },
+          { id: 'attendance', label: '🗓️ Attendance' }
         ].map(tab => (
           <button
             key={tab.id}
@@ -491,7 +534,7 @@ export default function InternProfile() {
                   { icon: Clock, label: 'Total Hours', value: stats.totalHours || updates.reduce((sum, u) => sum + (u.hoursWorked || 0), 0), color: 'text-cyan-400' },
                   { icon: CheckCircle2, label: 'Completed Tasks', value: stats.completedTasks || updates.filter(u => u.status === 'completed').length, color: 'text-emerald-400' },
                   { icon: AlertCircle, label: 'Pending', value: stats.pendingTasks || updates.filter(u => u.status !== 'completed').length, color: 'text-amber-400' },
-                  { icon: TrendingUp, label: 'Performance', value: `${intern.performanceScore || 0}%`, color: 'text-amber-400' }
+                  { icon: CalendarCheck, label: 'Attendance', value: `${attendancePct}%`, color: 'text-amber-400' }
                 ].map((item, i) => (
                   <motion.div key={item.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i }} className="glass-card p-3">
                     <item.icon className={`w-4 h-4 ${item.color} mb-1`} />
@@ -505,7 +548,7 @@ export default function InternProfile() {
                 <h3 className="text-sm font-semibold text-white mb-3">Performance</h3>
                 {[
                   { label: 'Performance Score', value: intern.performanceScore || 0 },
-                  { label: 'Attendance', value: intern.attendance || 0 },
+                  { label: 'Attendance', value: attendancePct },
                   { label: 'Task Completion', value: updates.length > 0 ? Math.round(((updates.filter(u => u.status === 'completed').length) / updates.length) * 100) : 0 }
                 ].map(m => (
                   <div key={m.label} className="mb-3">
@@ -530,7 +573,7 @@ export default function InternProfile() {
         </div>
       )}
 
-      {/* ALL PROJECTS TAB */}
+      {/* MY PROJECTS TAB — only projects this intern is actually on */}
       {selectedTab === 'projects' && (
         <div className="space-y-4">
           <div className="flex justify-end">
@@ -538,13 +581,13 @@ export default function InternProfile() {
               <Plus className="w-4 h-4" /> Assign Project
             </button>
           </div>
-          {allProjectsWithUpdates.length === 0 ? (
+          {myProjects.length === 0 ? (
             <div className="glass-card p-8 text-center">
               <FolderKanban className="w-10 h-10 text-dark-700 mx-auto mb-3" />
-              <p className="text-sm text-dark-400">No projects available</p>
+              <p className="text-sm text-dark-400">Not assigned to any project yet</p>
             </div>
           ) : (
-            allProjectsWithUpdates.map(project => (
+            myProjects.map(project => (
               <motion.div key={project._id} initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="glass-card overflow-hidden">
                 <div className="p-5 border-b border-dark-800/50">
                   <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -553,11 +596,7 @@ export default function InternProfile() {
                       <p className="text-xs text-dark-400 mt-1">{project.description || 'No description'}</p>
                     </div>
                     <div className="flex gap-2 flex-shrink-0">
-                      {project.isAssignedToIntern ? (
-                        <span className="badge-active">Assigned</span>
-                      ) : (
-                        <span className="badge-inactive">Not assigned</span>
-                      )}
+                      <span className="badge-active">Assigned</span>
                       <span className={getStatusBadge(project.status)}>{project.status}</span>
                     </div>
                   </div>
@@ -568,10 +607,24 @@ export default function InternProfile() {
                   <div><p className="text-xs text-dark-500 uppercase">Total Hours</p><p className="text-lg font-bold text-cyan-400">{project.totalHours}h</p></div>
                   <div><p className="text-xs text-dark-500 uppercase">Completion %</p><p className="text-lg font-bold text-purple-400">{project.updateCount > 0 ? Math.round((project.completedTasks / project.updateCount) * 100) : 0}%</p></div>
                 </div>
+
+                {/* Work log — what this intern did on this project, and when */}
+                {project.updates.length > 0 && (
+                  <div className="px-5 py-4 border-t border-dark-800/50">
+                    <p className="text-[10px] text-dark-500 uppercase mb-2">Work Log</p>
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {project.updates.map(u => (
+                        <div key={u._id} className="flex items-start gap-3 text-xs">
+                          <span className="text-dark-500 whitespace-nowrap w-20 flex-shrink-0">{formatDate(u.date)}</span>
+                          <span className="text-dark-300 flex-1">{u.description || u.task || '-'}</span>
+                          <span className={getStatusBadge(u.status)}>{u.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-4 px-5 py-3 border-t border-dark-800/50 flex-wrap">
-                  <span className="text-xs text-dark-400 flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5" /> {(project.assignedInterns || []).length} assigned
-                  </span>
                   {project.startDate && (
                     <span className="text-xs text-dark-400 flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5" /> Start: {formatDate(project.startDate)}
@@ -609,11 +662,7 @@ export default function InternProfile() {
                       <p className="text-xs text-dark-400 mt-1">{project.description || 'No description'}</p>
                     </div>
                     <div className="flex gap-2 flex-shrink-0">
-                      {project.isAssignedToIntern ? (
-                        <span className="badge-active">Assigned</span>
-                      ) : (
-                        <span className="badge-inactive">Not assigned</span>
-                      )}
+                      <span className="badge-active">Assigned</span>
                       <span className={getStatusBadge(project.status)}>{project.status}</span>
                     </div>
                   </div>
@@ -655,11 +704,7 @@ export default function InternProfile() {
                       <p className="text-xs text-dark-400 mt-1">{project.description || 'No description'}</p>
                     </div>
                     <div className="flex gap-2 flex-shrink-0">
-                      {project.isAssignedToIntern ? (
-                        <span className="badge-active">Assigned</span>
-                      ) : (
-                        <span className="badge-inactive">Not assigned</span>
-                      )}
+                      <span className="badge-active">Assigned</span>
                       <span className={getStatusBadge(project.status)}>{project.status}</span>
                     </div>
                   </div>
@@ -745,6 +790,75 @@ export default function InternProfile() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ATTENDANCE TAB — which dates this intern was present/absent */}
+      {selectedTab === 'attendance' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="glass-card p-3">
+              <CalendarCheck className="w-4 h-4 text-accent mb-1" />
+              <p className="text-lg font-bold text-white">{attendance.length}</p>
+              <p className="text-[10px] text-dark-500">Days Recorded</p>
+            </div>
+            <div className="glass-card p-3">
+              <UserCheck className="w-4 h-4 text-emerald-400 mb-1" />
+              <p className="text-lg font-bold text-white">{presentDays}</p>
+              <p className="text-[10px] text-dark-500">Present</p>
+            </div>
+            <div className="glass-card p-3">
+              <UserX className="w-4 h-4 text-red-400 mb-1" />
+              <p className="text-lg font-bold text-white">{absentDays}</p>
+              <p className="text-[10px] text-dark-500">Absent</p>
+            </div>
+            <div className="glass-card p-3">
+              <TrendingUp className="w-4 h-4 text-amber-400 mb-1" />
+              <p className="text-lg font-bold text-white">{attendancePct}%</p>
+              <p className="text-[10px] text-dark-500">Attendance</p>
+            </div>
+          </div>
+
+          <div className="glass-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-dark-800/50">
+              <h3 className="text-sm font-semibold text-white">Attendance History</h3>
+            </div>
+            {attendanceLoading ? (
+              <div className="p-8 text-center text-sm text-dark-400">Loading attendance...</div>
+            ) : attendanceError ? (
+              <div className="p-8 text-center text-sm text-red-400">{attendanceError}</div>
+            ) : sortedAttendance.length === 0 ? (
+              <div className="p-8 text-center">
+                <CalendarCheck className="w-10 h-10 text-dark-700 mx-auto mb-3" />
+                <p className="text-sm text-dark-400">No attendance records yet</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-dark-800">
+                      <th className="px-4 py-3 text-left text-xs font-medium text-dark-400 uppercase">Date</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-dark-400 uppercase">Status</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-dark-400 uppercase">Remark</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedAttendance.map((rec, i) => (
+                      <tr key={rec._id || i} className="border-b border-dark-800/50 hover:bg-dark-800/30">
+                        <td className="px-4 py-3 text-xs whitespace-nowrap">{formatDate(rec.date)}</td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2.5 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${rec.isPresent ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
+                            {rec.isPresent ? 'Present' : 'Absent'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-dark-300">{rec.remark || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

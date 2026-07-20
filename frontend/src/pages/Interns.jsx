@@ -88,40 +88,74 @@ export default function Interns() {
 
   // In Interns.jsx, update the onSubmit function:
 
-  const onSubmit = async (data) => {
-    try {
-      // ✅ Prepare payload correctly
-      const payload = {
-        fullName: data.fullName,
-        email: data.email,
-        phone: data.phone || '',
-        college: data.college || '',
-        joiningDate: data.joiningDate,
-        endDate: data.endDate || '',
-        designation: data.designation || 'Intern',
-        status: data.status || 'active',
-        team: data.team || '',
-        currentProject: data.currentProject || '',
-        skills: data.skills ? data.skills.split(',').map(s => s.trim()).filter(Boolean) : []
-      };
-      
-      console.log('Submitting payload:', payload);
-  
-      if (editingIntern) {
-        await updateIntern(editingIntern._id, payload);
-        toast.success('इंटर्न अपडेट झाला');
-      } else {
-        await createIntern(payload);
-        toast.success('इंटर्न जोडला गेला');
-      }
-      setModalOpen(false);
-      fetchInterns({ search, page: 1, limit: 20, status: filterStatus, team: filterTeam });
-    } catch (err) {
-      console.error('Submit error:', err.response?.data || err.message);
-      toast.error(err?.response?.data?.message || err.message || 'त्रुटी झाली');
+ const onSubmit = async (data) => {
+  try {
+    // Team is required by backend
+    if (!data.team || data.team.trim() === '') {
+      toast.error('Please select a team');
+      return;
     }
-  };
 
+    const payload = {
+      fullName: data.fullName,
+      email: data.email,
+      phone: data.phone || '',
+      college: data.college || '',
+      joiningDate: data.joiningDate,
+      endDate: data.endDate || '',
+      designation: data.designation || 'Intern',
+      status: data.status || 'active',
+
+      // IMPORTANT: never send empty string
+      team: data.team,
+
+      // Empty project should be null, not ""
+      currentProject: data.currentProject || null,
+
+      skills: data.skills
+        ? data.skills
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
+        : []
+    };
+
+    console.log(
+      'Submitting payload:',
+      JSON.stringify(payload, null, 2)
+    );
+
+    if (editingIntern) {
+      await updateIntern(editingIntern._id, payload);
+      toast.success('इंटर्न अपडेट झाला');
+    } else {
+      await createIntern(payload);
+      toast.success('इंटर्न जोडला गेला');
+    }
+
+    setModalOpen(false);
+
+    fetchInterns({
+      search,
+      page: 1,
+      limit: 20,
+      status: filterStatus,
+      team: filterTeam
+    });
+
+  } catch (err) {
+    console.error(
+      'Submit error:',
+      err.response?.data || err.message
+    );
+
+    toast.error(
+      err?.response?.data?.message ||
+      err.message ||
+      'त्रुटी झाली'
+    );
+  }
+};
   
   const handleDelete = async () => {
     if (!deleteConfirm?._id) return;
@@ -421,7 +455,12 @@ export default function Interns() {
             </div>
             <div>
               <label className="block text-xs text-dark-400 mb-1">Team</label>
-              <select {...register('team')} className="select-dark text-sm">
+              <select
+  {...register('team', {
+    required: 'Please select a team'
+  })}
+  className="select-dark text-sm"
+>
                 <option value="">Select team</option>
                 {teams.map(t => (
                   <option key={t._id} value={t._id}>{t.name}</option>

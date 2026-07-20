@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '../context/AppContext';
 import { useNavigate } from 'react-router-dom';
@@ -12,20 +12,60 @@ import InternDistributionChart from '../components/charts/InternDistributionChar
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import { getInitials, getRelativeTime, truncateText } from '../utils/helpers';
 import { getStatusBadge } from '../utils/helpers';
+import api from '../api/axios';
 import {
   Users, GraduationCap, FolderKanban, CheckCircle2, Clock,
-  TrendingUp, Calendar, BarChart3, ArrowUpRight
+  TrendingUp, Calendar, BarChart3, ArrowUpRight, CalendarCheck,
+  UserCheck, UserX
 } from 'lucide-react';
 
 export default function Dashboard() {
   const { dashboardData, dashboardLoading, fetchDashboard } = useApp();
   const navigate = useNavigate();
 
+  // ✅ Today's attendance — pulled separately via the existing
+  // GET /attendance/roster?date=... endpoint (same one Attendance.jsx uses),
+  // since the dashboard aggregate endpoint doesn't include attendance.
+  const today = new Date().toISOString().split('T')[0];
+  const [attendanceRoster, setAttendanceRoster] = useState([]); // active interns
+  const [attendanceRecords, setAttendanceRecords] = useState([]); // today's marked records
+  const [attendanceLoading, setAttendanceLoading] = useState(true);
+
   useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+
+  useEffect(() => {
+    const loadTodayAttendance = async () => {
+      try {
+        setAttendanceLoading(true);
+        const { data } = await api.get('/attendance/roster', { params: { date: today } });
+        setAttendanceRoster(data?.data?.interns || []);
+        setAttendanceRecords(data?.data?.attendance?.records || []);
+      } catch (err) {
+        setAttendanceRoster([]);
+        setAttendanceRecords([]);
+      } finally {
+        setAttendanceLoading(false);
+      }
+    };
+    loadTodayAttendance();
+  }, [today]);
 
   if (dashboardLoading || !dashboardData) return <LoadingSpinner size="lg" text="डॅशबोर्ड लोड होत आहे..." />;
 
   const { kpis, weeklyData, teamStats, projects, taskStatus, internDistribution, recentActivities, hours } = dashboardData;
+
+  // Build a quick lookup of today's marked attendance per intern
+  const recordMap = {};
+  attendanceRecords.forEach(rec => {
+    const internId = rec.intern?._id || rec.intern;
+    if (internId) recordMap[internId] = rec;
+  });
+
+  const totalActiveInterns = attendanceRoster.length;
+  const presentCount = attendanceRoster.filter(i => recordMap[i._id]?.isPresent).length;
+  const absentCount = attendanceRoster.filter(i => recordMap[i._id] && !recordMap[i._id].isPresent).length;
+  const notMarkedCount = totalActiveInterns - presentCount - absentCount;
+  const attendancePct = totalActiveInterns > 0 ? Math.round((presentCount / totalActiveInterns) * 100) : 0;
 
   return (
     <div className="space-y-6">
@@ -47,7 +87,78 @@ export default function Dashboard() {
         <KPICard icon={Calendar} label="Monthly Progress" value={kpis.monthlyProgress} color="purple" delay={0.35} />
         <KPICard icon={BarChart3} label="Avg Performance" value={`${kpis.avgPerformance}%`} color="amber" delay={0.4} />
         <KPICard icon={Clock} label="Total Hours" value={hours.total} color="cyan" delay={0.45} />
+        <KPICard icon={CalendarCheck} label="Today's Attendance" value={`${attendancePct}%`} color="green" delay={0.5} />
       </div>
+
+      {/* आजची Attendance */}
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="glass-card p-5">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+            <CalendarCheck className="w-4 h-4 text-accent" /> Today's Attendance
+          </h3>
+          <button
+            onClick={() => navigate('/attendance')}
+            className="text-xs text-accent hover:text-accent/80 flex items-center gap-1"
+          >
+            Mark / View Attendance <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {attendanceLoading ? (
+          <div className="text-center py-8 text-sm text-dark-400">Loading attendance...</div>
+        ) : totalActiveInterns === 0 ? (
+          <div className="text-center py-8 text-sm text-dark-400">No active interns found.</div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+              <div className="glass-card p-3">
+                <Users className="w-4 h-4 text-accent mb-1" />
+                <p className="text-lg font-bold text-white">{totalActiveInterns}</p>
+                <p className="text-[10px] text-dark-500">Active Interns</p>
+              </div>
+              <div className="glass-card p-3">
+                <UserCheck className="w-4 h-4 text-emerald-400 mb-1" />
+                <p className="text-lg font-bold text-white">{presentCount}</p>
+                <p className="text-[10px] text-dark-500">Present</p>
+              </div>
+              <div className="glass-card p-3">
+                <UserX className="w-4 h-4 text-red-400 mb-1" />
+                <p className="text-lg font-bold text-white">{absentCount}</p>
+                <p className="text-[10px] text-dark-500">Absent</p>
+              </div>
+              <div className="glass-card p-3">
+                <Clock className="w-4 h-4 text-amber-400 mb-1" />
+                <p className="text-lg font-bold text-white">{notMarkedCount}</p>
+                <p className="text-[10px] text-dark-500">Not Marked</p>
+              </div>
+            </div>
+
+            <ProgressBar value={attendancePct} color={attendancePct >= 75 ? 'green' : attendancePct >= 40 ? 'amber' : 'red'} />
+
+            {/* क्विक इंटर्न-वाईज स्टेटस */}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {attendanceRoster.map(intern => {
+                const rec = recordMap[intern._id];
+                const status = !rec ? 'not-marked' : rec.isPresent ? 'present' : 'absent';
+                const badgeClass =
+                  status === 'present' ? 'bg-emerald-500/10 text-emerald-400' :
+                  status === 'absent' ? 'bg-red-500/10 text-red-400' :
+                  'bg-dark-700/50 text-dark-400';
+                return (
+                  <span
+                    key={intern._id}
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:opacity-80 ${badgeClass}`}
+                    title={status === 'not-marked' ? 'Not marked yet' : status === 'present' ? 'Present' : 'Absent'}
+                    onClick={() => navigate(`/interns/${intern._id}`)}
+                  >
+                    {intern.fullName}
+                  </span>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </motion.div>
 
       {/* चार्ट्स - पहिली रांग */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
