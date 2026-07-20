@@ -11,8 +11,11 @@ import Reports from './pages/Reports';
 import Analytics from './pages/Analytics';
 import Calendar from './pages/Calendar';
 import Settings from './pages/Settings';
+<<<<<<< HEAD
 import Attendance from './pages/Attendance'; 
 
+=======
+>>>>>>> f4e3a637e1d7f72e3d83b84d90883987de633499
 
 export default function App() {
   return (
@@ -29,7 +32,10 @@ export default function App() {
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/settings" element={<Settings />} />
+<<<<<<< HEAD
        <Route path="/attendance" element={<Attendance />} />
+=======
+>>>>>>> f4e3a637e1d7f72e3d83b84d90883987de633499
       </Route>
     </Routes>
   );
