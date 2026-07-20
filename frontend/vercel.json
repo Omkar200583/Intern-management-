@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://your-live-backend-url.com/api/:path*"
+      "destination": "https://intern-management-hx94.onrender.com/api/:path*"
     },
     {
       "source": "/uploads/:path*",
-      "destination": "https://your-live-backend-url.com/uploads/:path*"
+      "destination": "https://intern-management-hx94.onrender.com/uploads/:path*"
     },
     {
       "source": "/(.*)",
