@@ -1,276 +1,360 @@
-<<<<<<< HEAD
-import Project from '../models/Project.js';
-import Team from '../models/Team.js';
-import Intern from '../models/Intern.js';
+import Project from "../models/Project.js";
+import Team from "../models/Team.js";
+import Intern from "../models/Intern.js";
 
-// सर्व प्रोजेक्ट्स
+// ==========================================
+// GET ALL PROJECTS
+// ==========================================
+
 export const getProjects = async (req, res) => {
   try {
-    const { search, status, team, priority, page = 1, limit = 20 } = req.query;
+    const {
+      search,
+      status,
+      team,
+      priority,
+      page = 1,
+      limit = 20,
+    } = req.query;
+
+    const currentPage = Number(page);
+    const pageLimit = Number(limit);
+
     const filter = {};
 
+    // Search by project name or client
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { client: { $regex: search, $options: 'i' } }
+        {
+          name: {
+            $regex: search,
+            $options: "i",
+          },
+        },
+        {
+          client: {
+            $regex: search,
+            $options: "i",
+          },
+        },
       ];
     }
-    if (status) filter.status = status;
-    if (team) filter.team = team;
-    if (priority) filter.priority = priority;
+
+    // Filters
+    if (status) {
+      filter.status = status;
+    }
+
+    if (team) {
+      filter.team = team;
+    }
+
+    if (priority) {
+      filter.priority = priority;
+    }
 
     const total = await Project.countDocuments(filter);
+
     const projects = await Project.find(filter)
-      .populate('team', 'name color icon')
-      .sort('-createdAt')
-      .skip((page - 1) * limit)
-      .limit(Number(limit))
+      .populate("team", "name color icon")
+      .sort("-createdAt")
+      .skip((currentPage - 1) * pageLimit)
+      .limit(pageLimit)
       .lean();
 
-    // प्रत्येक प्रोजेक्टसाठी असाइन्ड इंटर्न्स
-    const projectsWithInterns = await Promise.all(projects.map(async (project) => {
-      const interns = await Intern.find({ currentProject: project._id })
-        .select('fullName photo status')
-        .lean();
-      return { ...project, assignedInterns: interns };
-    }));
+    // Get assigned interns for every project
+    const projectsWithInterns = await Promise.all(
+      projects.map(async (project) => {
+        const interns = await Intern.find({
+          currentProject: project._id,
+        })
+          .select("fullName photo status")
+          .lean();
+
+        return {
+          ...project,
+          assignedInterns: interns,
+        };
+      })
+    );
 
     res.json({
       success: true,
+
       data: projectsWithInterns,
-      pagination: { page: Number(page), limit: Number(limit), total, pages: Math.ceil(total / limit) }
+
+      pagination: {
+        page: currentPage,
+        limit: pageLimit,
+        total,
+        pages: Math.ceil(total / pageLimit),
+      },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Error fetching projects:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// एक प्रोजेक्ट
+// ==========================================
+// GET PROJECT BY ID
+// ==========================================
+
 export const getProjectById = async (req, res) => {
   try {
     const project = await Project.findById(req.params.id)
-      .populate('team', 'name color icon description')
+      .populate(
+        "team",
+        "name color icon description"
+      )
       .lean();
 
     if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
+      return res.status(404).json({
+        success: false,
+        message: "प्रोजेक्ट सापडला नाही",
+      });
     }
 
-    const interns = await Intern.find({ currentProject: project._id })
-      .populate('team', 'name color')
+    const interns = await Intern.find({
+      currentProject: project._id,
+    })
+      .populate("team", "name color")
       .lean();
-
-    res.json({ success: true, data: { ...project, assignedInterns: interns } });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// नवीन प्रोजेक्ट
-export const createProject = async (req, res) => {
-  try {
-    const { name, client, description, team, deadline, priority, status, progress, repoLink } = req.body;
-
-    const teamExists = await Team.findById(team);
-    if (!teamExists) {
-      return res.status(400).json({ success: false, message: 'टीम सापडली नाही' });
-    }
-
-    const projectData = {
-      name, client, description, team,
-      deadline: deadline ? new Date(deadline) : undefined,
-      priority, status, progress: progress || 0,
-      repoLink: repoLink || ''
-    };
-
-    if (req.file) {
-      projectData.repoFile = `/uploads/${req.file.filename}`;
-      projectData.repoFileName = req.file.originalname;
-    }
-
-    const project = await Project.create(projectData);
-    const populated = await Project.findById(project._id).populate('team', 'name color icon').lean();
-    res.status(201).json({ success: true, data: populated });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-};
-
-export const updateProject = async (req, res) => {
-  try {
-    const { name, client, description, team, deadline, priority, status, progress, repoLink } = req.body;
-
-    const updateData = { name, client, description, team, priority, status, progress, repoLink };
-    if (deadline) updateData.deadline = new Date(deadline);
-
-    if (req.file) {
-      updateData.repoFile = `/uploads/${req.file.filename}`;
-      updateData.repoFileName = req.file.originalname;
-    }
-
-    const project = await Project.findByIdAndUpdate(req.params.id, updateData, {
-      new: true, runValidators: true
-    }).populate('team', 'name color icon').lean();
-
-    if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
-    }
-
-    res.json({ success: true, data: project });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-};
-
-// प्रोजेक्ट हटवा
-export const deleteProject = async (req, res) => {
-  try {
-    const project = await Project.findByIdAndDelete(req.params.id);
-    if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
-    }
-
-    await Intern.updateMany({ currentProject: req.params.id }, { $unset: { currentProject: 1 } });
-    res.json({ success: true, message: 'प्रोजेक्ट यशस्वीरित्या हटवला' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-=======
-import Project from '../models/Project.js';
-import Team from '../models/Team.js';
-import Intern from '../models/Intern.js';
-
-// सर्व प्रोजेक्ट्स
-export const getProjects = async (req, res) => {
-  try {
-    const { search, status, team, priority, page = 1, limit = 20 } = req.query;
-    const filter = {};
-
-    if (search) {
-      filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { client: { $regex: search, $options: 'i' } }
-      ];
-    }
-    if (status) filter.status = status;
-    if (team) filter.team = team;
-    if (priority) filter.priority = priority;
-
-    const total = await Project.countDocuments(filter);
-    const projects = await Project.find(filter)
-      .populate('team', 'name color icon')
-      .sort('-createdAt')
-      .skip((page - 1) * limit)
-      .limit(Number(limit))
-      .lean();
-
-    // प्रत्येक प्रोजेक्टसाठी असाइन्ड इंटर्न्स
-    const projectsWithInterns = await Promise.all(projects.map(async (project) => {
-      const interns = await Intern.find({ currentProject: project._id })
-        .select('fullName photo status')
-        .lean();
-      return { ...project, assignedInterns: interns };
-    }));
 
     res.json({
       success: true,
-      data: projectsWithInterns,
-      pagination: { page: Number(page), limit: Number(limit), total, pages: Math.ceil(total / limit) }
+
+      data: {
+        ...project,
+        assignedInterns: interns,
+      },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Error fetching project:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// एक प्रोजेक्ट
-export const getProjectById = async (req, res) => {
-  try {
-    const project = await Project.findById(req.params.id)
-      .populate('team', 'name color icon description')
-      .lean();
+// ==========================================
+// CREATE PROJECT
+// ==========================================
 
-    if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
-    }
-
-    const interns = await Intern.find({ currentProject: project._id })
-      .populate('team', 'name color')
-      .lean();
-
-    res.json({ success: true, data: { ...project, assignedInterns: interns } });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// नवीन प्रोजेक्ट
 export const createProject = async (req, res) => {
   try {
-    const { name, client, description, team, deadline, priority, status, progress, repoLink } = req.body;
+    const {
+      name,
+      client,
+      description,
+      team,
+      deadline,
+      priority,
+      status,
+      progress,
+      repoLink,
+    } = req.body;
 
+    // Check team exists
     const teamExists = await Team.findById(team);
+
     if (!teamExists) {
-      return res.status(400).json({ success: false, message: 'टीम सापडली नाही' });
+      return res.status(400).json({
+        success: false,
+        message: "टीम सापडली नाही",
+      });
     }
 
     const projectData = {
-      name, client, description, team,
-      deadline: deadline ? new Date(deadline) : undefined,
-      priority, status, progress: progress || 0,
-      repoLink: repoLink || ''
+      name,
+      client,
+      description,
+      team,
+
+      deadline: deadline
+        ? new Date(deadline)
+        : undefined,
+
+      priority,
+      status,
+
+      progress: progress || 0,
+
+      repoLink: repoLink || "",
     };
 
+    // Upload repository file
     if (req.file) {
       projectData.repoFile = `/uploads/${req.file.filename}`;
-      projectData.repoFileName = req.file.originalname;
+
+      projectData.repoFileName =
+        req.file.originalname;
     }
 
-    const project = await Project.create(projectData);
-    const populated = await Project.findById(project._id).populate('team', 'name color icon').lean();
-    res.status(201).json({ success: true, data: populated });
+    const project = await Project.create(
+      projectData
+    );
+
+    const populatedProject =
+      await Project.findById(project._id)
+        .populate(
+          "team",
+          "name color icon"
+        )
+        .lean();
+
+    res.status(201).json({
+      success: true,
+      data: populatedProject,
+    });
   } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
+    console.error("Error creating project:", error);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
+
+// ==========================================
+// UPDATE PROJECT
+// ==========================================
 
 export const updateProject = async (req, res) => {
   try {
-    const { name, client, description, team, deadline, priority, status, progress, repoLink } = req.body;
+    const {
+      name,
+      client,
+      description,
+      team,
+      deadline,
+      priority,
+      status,
+      progress,
+      repoLink,
+    } = req.body;
 
-    const updateData = { name, client, description, team, priority, status, progress, repoLink };
-    if (deadline) updateData.deadline = new Date(deadline);
+    // Check team exists if team is being updated
+    if (team) {
+      const teamExists = await Team.findById(team);
 
-    if (req.file) {
-      updateData.repoFile = `/uploads/${req.file.filename}`;
-      updateData.repoFileName = req.file.originalname;
+      if (!teamExists) {
+        return res.status(400).json({
+          success: false,
+          message: "टीम सापडली नाही",
+        });
+      }
     }
 
-    const project = await Project.findByIdAndUpdate(req.params.id, updateData, {
-      new: true, runValidators: true
-    }).populate('team', 'name color icon').lean();
+    const updateData = {
+      name,
+      client,
+      description,
+      team,
+      priority,
+      status,
+      progress,
+      repoLink,
+    };
+
+    // Update deadline only if provided
+    if (deadline) {
+      updateData.deadline = new Date(deadline);
+    }
+
+    // Update uploaded repository file
+    if (req.file) {
+      updateData.repoFile =
+        `/uploads/${req.file.filename}`;
+
+      updateData.repoFileName =
+        req.file.originalname;
+    }
+
+    const project =
+      await Project.findByIdAndUpdate(
+        req.params.id,
+        updateData,
+        {
+          new: true,
+          runValidators: true,
+        }
+      )
+        .populate(
+          "team",
+          "name color icon"
+        )
+        .lean();
 
     if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
+      return res.status(404).json({
+        success: false,
+        message: "प्रोजेक्ट सापडला नाही",
+      });
     }
 
-    res.json({ success: true, data: project });
+    res.json({
+      success: true,
+      data: project,
+    });
   } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
+    console.error("Error updating project:", error);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-// प्रोजेक्ट हटवा
+// ==========================================
+// DELETE PROJECT
+// ==========================================
+
 export const deleteProject = async (req, res) => {
   try {
-    const project = await Project.findByIdAndDelete(req.params.id);
+    const project =
+      await Project.findByIdAndDelete(
+        req.params.id
+      );
+
     if (!project) {
-      return res.status(404).json({ success: false, message: 'प्रोजेक्ट सापडला नाही' });
+      return res.status(404).json({
+        success: false,
+        message: "प्रोजेक्ट सापडला नाही",
+      });
     }
 
-    await Intern.updateMany({ currentProject: req.params.id }, { $unset: { currentProject: 1 } });
-    res.json({ success: true, message: 'प्रोजेक्ट यशस्वीरित्या हटवला' });
+    // Remove project from assigned interns
+    await Intern.updateMany(
+      {
+        currentProject: req.params.id,
+      },
+      {
+        $unset: {
+          currentProject: 1,
+        },
+      }
+    );
+
+    res.json({
+      success: true,
+      message: "प्रोजेक्ट यशस्वीरित्या हटवला",
+    });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Error deleting project:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
   }
->>>>>>> f4e3a637e1d7f72e3d83b84d90883987de633499
 };
