@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose';
 
 const reportSchema = new mongoose.Schema({
@@ -30,6 +29,9 @@ const reportSchema = new mongoose.Schema({
     from: Date,
     to: Date
   },
+  // Full snapshot payload lives here — includes every team's description,
+  // stats, and every update's full description/remarks. This is exactly
+  // what both the live report page and the PDF export read from.
   data: {
     type: mongoose.Schema.Types.Mixed,
     default: {}
@@ -41,6 +43,5 @@ const reportSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
-
 
 export default mongoose.model('Report', reportSchema);

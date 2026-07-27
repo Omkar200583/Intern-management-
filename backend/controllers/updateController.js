@@ -1,5 +1,4 @@
-
-import DailyUpdate from '../models/Update.js';
+import DailyUpdate from '../models/DailyUpdate.js';
 import Intern from '../models/Intern.js';
 
 // सर्व अपडेट्स
@@ -54,7 +53,6 @@ export const getUpdatesByIntern = async (req, res) => {
 };
 
 // नवीन अपडेट
-// नवीन अपडेट
 export const createUpdate = async (req, res) => {
   try {
     console.log("Request Body:", req.body);
@@ -64,10 +62,13 @@ export const createUpdate = async (req, res) => {
       intern,
       team,
       project,
+      module: mod,
+      task,
       description,
       hoursWorked,
       status,
       priority,
+      remarks,
     } = req.body;
 
     console.log("Intern ID:", intern);
@@ -88,10 +89,13 @@ export const createUpdate = async (req, res) => {
       intern,
       team,
       project: project || null,
+      module: mod || '',
+      task: task || '',
       description,
       hoursWorked: Number(hoursWorked) || 0,
       status: status || "in-progress",
       priority: priority || "medium",
+      remarks: remarks || '',
     });
 
     // Recalculate total hours
@@ -174,4 +178,4 @@ export const deleteUpdate = async (req, res) => {
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
-}
+};

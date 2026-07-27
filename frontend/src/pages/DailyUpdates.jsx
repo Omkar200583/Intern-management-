@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -10,7 +9,7 @@ import SearchBar from '../components/common/SearchBar';
 import { getStatusBadge, getPriorityBadge, getInitials, formatDate, truncateText } from '../utils/helpers';
 import { TASK_STATUS, PRIORITY_OPTIONS } from '../utils/constants';
 import { useForm } from 'react-hook-form';
-import { Plus, Pencil, Trash2, Filter } from 'lucide-react';
+import { Plus, Pencil, Trash2, Filter, Download, Radio } from 'lucide-react';
 import api from '../api/axios';
 
 export default function DailyUpdates() {
@@ -28,6 +27,7 @@ export default function DailyUpdates() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUpdate, setEditingUpdate] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const navigate = useNavigate();
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm();
 
@@ -112,6 +112,30 @@ export default function DailyUpdates() {
   };
 
   const handlePageChange = () => {}; // सध्या फक्त पहिला पेज
+
+  // ---------- सर्व टीम्सच्या डिटेल अपडेट्सची ONE PDF डाउनलोड ----------
+  const handleExportPDF = async () => {
+    setExporting(true);
+    try {
+      const res = await api.get('/reports/export/all-teams-pdf-single', { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `all-teams-updates-report-${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export PDF report', err);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+ 
+  // -------------------------------------------------------------------------------------
 
   const columns = [
     {
@@ -200,6 +224,17 @@ export default function DailyUpdates() {
           <SearchBar value={search} onChange={setSearch} placeholder="Search updates..." />
           <button onClick={() => setShowFilters(!showFilters)} className={`btn-ghost text-sm ${showFilters ? 'bg-dark-800 text-white' : ''}`}>
             <Filter className="w-4 h-4" />
+          </button>
+         
+         
+          <button
+            onClick={handleExportPDF}
+            disabled={exporting}
+            className="btn-secondary flex items-center gap-2 whitespace-nowrap disabled:opacity-50"
+            title="Download one PDF report with every team's detail updates"
+          >
+            <Download className="w-4 h-4" />
+            {exporting ? 'Preparing...' : 'Download PDF Report'}
           </button>
           <button onClick={openCreate} className="btn-primary flex items-center gap-2 whitespace-nowrap">
             <Plus className="w-4 h-4" /> Add Update
